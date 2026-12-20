@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lista de produção</title>
+<style>
+:root{--ink:#1d2730;--soft:#5b6873;--line:#d5dce1;--bg:#f3f5f6;--go:#14603f;--warn:#8a4b00;--warnbg:#fff3dc}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI",system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:24px 16px 60px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:0 0 10px}
+p{margin:0 0 12px}.soft{color:var(--soft);font-size:14px}
+section{background:#fff;border:1px solid var(--line);border-radius:8px;padding:18px;margin-top:16px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:#fff;border:1px solid #9aa7b0;border-radius:6px;padding:8px 14px;cursor:pointer}
+button:hover{background:#eef2f4}
+button.main{background:var(--go);border-color:var(--go);color:#fff}button.main:hover{background:#0f4a31}
+button.small{padding:4px 10px;font-size:14px}
+:focus-visible{outline:3px solid #4b93d1;outline-offset:2px}
+#drop{border:2px dashed #9aa7b0;border-radius:8px;padding:26px;text-align:center}
+#drop.over{border-color:var(--go);background:#eaf5ef}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+label{display:block;font-size:14px;font-weight:600}
+label select,label input:not([type=checkbox]),textarea{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid #9aa7b0;border-radius:6px;background:#fff;font-weight:400}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;background:#eef2f4}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.msg{padding:10px 14px;border-radius:6px;margin:12px 0 0;background:#eaf5ef}
+.msg.warn{background:var(--warnbg);color:var(--warn)}
+.todo{color:var(--warn)}
+dialog{border:1px solid var(--line);border-radius:8px;padding:20px;width:min(440px,94vw)}
+dialog label{margin-bottom:12px}
+summary{cursor:pointer;font-weight:600;font-size:18px}
+@media print{body{background:#fff}.noprint{display:none!important}section{border:0;padding:0}main{padding:0}}
+</style>
+</head>
+<body>
+<main>
+<h1>Lista de produção</h1>
+<p class="soft noprint">O relatório é lido só neste computador. Nada é enviado para a internet.</p>
+
+<section class="noprint">
+  <div id="drop">
+    <p><strong>Arraste aqui o relatório do UPSELLER</strong> (.xlsx ou .csv)</p>
+    <div class="row" style="justify-content:center">
+      <button class="main" id="pick">Escolher arquivo</button>
+      <button id="demo">Ver com um exemplo</button>
+    </div>
+    <input type="file" id="file" accept=".xlsx,.csv,.txt,.tsv" hidden aria-label="Relatório">
+  </div>
+  <div id="status" role="status"></div>
+</section>
+
+<section id="cols" class="noprint" hidden>
+  <h2>Confira as colunas</h2>
+  <p class="soft">O programa tentou reconhecer cada coluna. Se alguma estiver errada, troque aqui.</p>
+  <div class="fields" id="maps"></div>
+</section>
+
+<div id="result" hidden>
+  <div id="summary"></div>
+  <section id="bad" class="noprint">
+    <h2>Conferir antes de produzir</h2>
+    <p class="soft">Estas vendas não entraram na lista de produção.</p>
+    <div class="scroll"><table><thead><tr><th>SKU</th><th>Cor / variação</th><th class="n">Qtd.</th><th>Motivo</th><th>Linhas</th><th></th></tr></thead><tbody id="badRows"></tbody></table></div>
+  </section>
+  <section id="sepBox">
+    <h2>Peças para separar</h2>
+    <p class="soft">Total de portões e extensores da Porta PET, já multiplicado pelas vendas.</p>
+    <div class="scroll"><table id="sep"></table></div>
+    <div id="doubt"></div>
+  </section>
+  <section>
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <h2 style="margin:0">Produção <span id="when"></span></h2>
+      <div class="row noprint"><button id="print">Imprimir</button><button class="main" id="save">Baixar Excel</button></div>
+    </div>
+    <div class="scroll"><table><thead><tr><th>Produto</th><th>Medida / modelo</th><th>Cor</th><th class="n">Qtd.</th><th>Extensores em cada um</th><th>Etiqueta</th></tr></thead><tbody id="okRows"></tbody></table></div>
+  </section>
+</div>
+
+<section class="noprint"><details id="dict"><summary>Cadastro de produtos e cores</summary>
+  <p class="soft" style="margin-top:12px">Fica salvo neste navegador. Baixe uma cópia de segurança de vez em quando e use-a para levar o cadastro a outro computador.</p>
+  <div class="row" style="margin-bottom:18px"><button id="backup">Baixar cópia do cadastro</button><button id="restore">Carregar cópia</button><input type="file" id="restoreFile" accept=".json" hidden aria-label="Cópia do cadastro"></div>
+  <label for="colors">Cores (uma por linha; depois do = vão outras formas de escrever, separadas por vírgula)</label>
+  <textarea id="colors" rows="9"></textarea>
+  <p style="margin-top:8px"><button id="saveColors">Salvar cores</button></p>
+  <h2 style="margin-top:20px">Extensores da Porta PET</h2>
+  <p><button id="newExt">Adicionar medida</button></p>
+  <div id="extList"></div>
+  <h2 style="margin-top:20px">Outros SKUs cadastrados</h2>
+  <div id="skuList"></div>
+</details></section>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="form"></form></dialog>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const norm=s=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[\u2010-\u2015]/g,"-").replace(/\s+/g," ").trim();
+
+/* ---------- cadastro ---------- */
+const DEFAULTS={colors:[["Preto","PRETA"],["Branco","BRANCA"],["Cinza"],["Marrom"],["Bege"],["Rosa"],["Azul"],["Verde"],["Vermelho","VERMELHA"],["Amarelo","AMARELA"]],ext:{},skus:{},maps:{}};
+function validDict(d){
+  const obj=x=>x&&typeof x==="object"&&!Array.isArray(x);
+  return obj(d)&&Array.isArray(d.colors)&&d.colors.every(c=>Array.isArray(c)&&c.length&&c.every(x=>typeof x==="string"))
+    &&obj(d.ext)&&obj(d.skus)&&Object.values(d.skus).every(obj);
+}
+let dict=structuredClone(DEFAULTS);
+try{const d=JSON.parse(localStorage.getItem("producao-cadastro"));if(validDict(d))dict={...DEFAULTS,...d}}catch{}
+function persist(){
+  try{localStorage.setItem("producao-cadastro",JSON.stringify(dict));return true}
+  catch{say("O navegador não deixou salvar o cadastro. Baixe uma cópia antes de fechar.",true);return false}
+}
+
+/* ---------- extensores da Porta PET ---------- */
+const SIZES=[4,6,10,20];
+// Copiado da tabela da fábrica: medida do portão -> extensores de cada portão
+const TABLE=Object.fromEntries(Object.entries({
+  "68-72":"","68-76":"4","68-82":"4-6","68-92":"4-6-10","68-98":"4-2x6-10","68-102":"10-20","68-112":"2x10-20","68-122":"3x10-2x20","68-132":"3x20",
+  "78-82":"","78-92":"4-6","78-98":"4-2x6","78-102":"4-6-10","78-112":"4-6-2x10","78-122":"4-6-10-20","78-132":"4-6-2x10-20"
+}).map(([k,v])=>[k,readExt(v)]));
+// Medidas cuja soma não fecha na tabela: avisar até alguém confirmar
+const DOUBT={};
+function readExt(v){
+  const o={};
+  if(v&&typeof v==="object"){for(const s of SIZES){const n=parseInt(v[s],10);if(n>0)o[s]=n}return o}
+  if(typeof v!=="string")return null;
+  for(const part of v.split("-").map(x=>x.trim()).filter(Boolean)){
+    const m=part.match(/^(?:(\d+)\s*x\s*)?(4|6|10|20)$/i);if(!m)return null;
+    o[m[2]]=(o[m[2]]||0)+(+m[1]||1);
+  }
+  return o;
+}
+const ownExt=k=>Object.hasOwn(dict.ext,k)?readExt(dict.ext[k]):null;
+const extOf=k=>ownExt(k)||(Object.hasOwn(TABLE,k)?TABLE[k]:null);
+const doubtOf=k=>ownExt(k)?"":DOUBT[k]||"";
+const extText=e=>SIZES.filter(s=>e[s]).map(s=>e[s]>1?e[s]+"x"+s:""+s).join(" - ")||"Apenas o portão";
+
+/* ---------- leitura de arquivos ---------- */
+async function unzip(buf){
+  const v=new DataView(buf),u=new Uint8Array(buf);let e=buf.byteLength-22;
+  while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw Error("O arquivo Excel parece estar incompleto. Exporte o relatório de novo.");
+  const files={};let p=v.getUint32(e+16,true);
+  for(let i=v.getUint16(e+10,true);i>0;i--){
+    const method=v.getUint16(p+10,true),size=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),lo=v.getUint32(p+42,true);
+    const name=new TextDecoder().decode(u.subarray(p+46,p+46+nl));
+    const start=lo+30+v.getUint16(lo+26,true)+v.getUint16(lo+28,true);
+    files[name]={method,data:u.subarray(start,start+size)};
+    p+=46+nl+v.getUint16(p+30,true)+v.getUint16(p+32,true);
+  }
+  return async name=>{
+    const f=files[name];if(!f)return null;
+    if(f.method===0)return new TextDecoder().decode(f.data);
+    return new Response(new Blob([f.data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  };
+}
+const tags=(n,t)=>[...n.getElementsByTagNameNS("*",t)];
+const xml=s=>new DOMParser().parseFromString(s,"application/xml");
+const richText=n=>tags(n,"t").filter(t=>t.parentNode.localName!=="rPh").map(t=>t.textContent).join("");
+async function readXlsx(buf){
+  const get=await unzip(buf),wb=await get("xl/workbook.xml");
+  if(!wb)throw Error("Este arquivo não é uma planilha do Excel (.xlsx).");
+  const rels={};tags(xml(await get("xl/_rels/workbook.xml.rels")),"Relationship").forEach(r=>rels[r.getAttribute("Id")]=r.getAttribute("Target"));
+  const ss=await get("xl/sharedStrings.xml"),strings=ss?tags(xml(ss),"si").map(richText):[];
+  const out=[];
+  for(const s of tags(xml(wb),"sheet")){
+    const id=[...s.attributes].find(a=>a.localName==="id"&&a.name!=="id")?.value,t=rels[id];if(!t)continue;
+    const src=await get(t.startsWith("/")?t.slice(1):"xl/"+t);if(!src)continue;
+    const rows=[];let last=0;
+    for(const r of tags(xml(src),"row")){
+      const n=+r.getAttribute("r")||last+1;last=n;const line=[];let col=-1;
+      for(const c of tags(r,"c")){
+        const ref=(c.getAttribute("r")||"").match(/^[A-Z]+/);
+        col=ref?[...ref[0]].reduce((a,x)=>a*26+x.charCodeAt(0)-64,0)-1:col+1;
+        const type=c.getAttribute("t"),val=tags(c,"v")[0]?.textContent??"";
+        line[col]=type==="s"?strings[+val]??"":type==="inlineStr"?richText(c):val;
+      }
+      rows.push({n,c:Array.from(line,x=>x??"")});
+    }
+    out.push({name:s.getAttribute("name"),rows});
+  }
+  return out;
+}
+function readCsv(buf){
+  const b=new Uint8Array(buf);let t;
+  if(b[0]===255&&b[1]===254)t=new TextDecoder("utf-16le").decode(buf);
+  else try{t=new TextDecoder("utf-8",{fatal:true}).decode(buf)}catch{t=new TextDecoder("windows-1252").decode(buf)}
+  t=t.replace(/^\ufeff/,"");
+  if(/^\s*</.test(t))throw Error("Este arquivo é uma página salva com nome de planilha. Abra no Excel e salve como .xlsx.");
+  const head=t.split(/\r?\n/).slice(0,10).join("\n");
+  const sep=[";",",","\t"].map(s=>[head.split(s).length,s]).sort((a,b)=>b[0]-a[0])[0][1];
+  const rows=[];let row=[],cell="",q=false,n=1;
+  const end=()=>{row.push(cell);cell="";rows.push({n:n++,c:row});row=[]};
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(q){if(c==='"'){if(t[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}
+    else if(c==='"'&&!cell)q=true;
+    else if(c===sep){row.push(cell);cell=""}
+    else if(c==="\n")end();
+    else if(c!=="\r")cell+=c;
+  }
+  if(cell||row.length)end();
+  return [{name:"CSV",rows}];
+}
+
+/* ---------- colunas ---------- */
+const FIELDS=[
+  ["sku","SKU",[/^SKU$/,/^(CODIGO )?SKU/,/\bSKU\b/]],
+  ["qty","Quantidade vendida",[/^(QUANTIDADE|QTD\.?|QTDE\.?)$/,/^(QUANTIDADE|QTD|QTDE)/,/^UNIDADES/,/QUANTIDADE|^QUANTITY$|^QTY$/]],
+  ["color","Cor ou variação",[/^COR(ES)?$/,/^COR\b/,/VARIACAO|VARIANTE|VARIATION/]],
+  ["desc","Descrição",[/^DESCRICAO/,/NOME D[OE] (PRODUTO|ANUNCIO)/,/^(PRODUTO|TITULO|ANUNCIO)/]],
+  ["status","Situação do pedido",[/^(STATUS|SITUACAO|ESTADO) DO PEDIDO/,/^(STATUS|SITUACAO)/]]
+];
+let book=null,sheet=0,head=-1,map={},fileName="",current=null;
+function detect(){
+  const rows=book[sheet].rows;let best=0;head=-1;map={};
+  rows.slice(0,30).forEach((r,i)=>{
+    const h=r.c.map(norm),m={};let score=0;
+    for(const [k,,pats] of FIELDS){m[k]=-1;
+      for(const p of pats){const j=h.findIndex((x,j)=>p.test(x)&&!Object.values(m).includes(j));if(j>=0){m[k]=j;score+=k==="sku"?3:k==="qty"?2:1;break}}}
+    if(score>best){best=score;head=i;map=m}
+  });
+  if(head<0){head=Math.max(0,rows.findIndex(r=>r.c.some(x=>String(x).trim())));FIELDS.forEach(f=>map[f[0]]=-1)}
+  const old=dict.maps[signature()];if(old)map={...map,...old};
+}
+const signature=()=>(book[sheet].rows[head]?.c||[]).map(norm).join("|");
+function drawColumns(){
+  const h=book[sheet].rows[head]?.c||[];let html="";
+  if(book.length>1)html+=`<label>Aba da planilha<select data-k="sheet">${book.map((s,i)=>`<option value="${i}" ${i===sheet?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label>`;
+  for(const [k,label] of FIELDS){
+    html+=`<label>${label}<select data-k="${k}"><option value="-1">${k==="sku"||k==="qty"?"Escolha…":"Não usar"}</option>${k==="qty"?`<option value="-2" ${map.qty===-2?"selected":""}>Cada linha vale 1 unidade</option>`:""}${h.map((x,i)=>`<option value="${i}" ${map[k]===i?"selected":""}>${esc(x||"Coluna "+(i+1))}</option>`).join("")}</select></label>`;
+  }
+  $("maps").innerHTML=html;$("cols").hidden=false;
+}
+
+/* ---------- interpretação ---------- */
+function takeColors(text){
+  let rest=" "+norm(text)+" ";const found=new Set();let shade=false;
+  const all=dict.colors.flatMap(c=>c.map(a=>[norm(a),c[0]])).filter(a=>a[0]).sort((a,b)=>b[0].length-a[0].length);
+  for(const [a,name] of all){
+    const re=new RegExp("([^A-Z0-9])"+a.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?=[^A-Z0-9])(\\s+(?:CLAR|ESCUR|FOSC|BRILH|METALIC)[A-Z]*)?","g");
+    rest=rest.replace(re,(m,pre,sh)=>{found.add(name);if(sh)shade=true;return pre+" "});
+  }
+  return {found,shade,rest:rest.replace(/\(\s*\)/g," ").replace(/\s+/g," ").replace(/^[\s\-_/.,;|]+|[\s\-_/.,;|]+$/g,"")};
+}
+function parseSku(raw){
+  let s=norm(raw),fold="";
+  const f=s.match(/\(\s*([12])\s*\)$/);if(f){fold=f[1];s=s.slice(0,f.index).trim()}
+  const c=takeColors(s),base=c.rest,out={fold,base,colors:c.found,shade:c.shade};
+  const reg=Object.hasOwn(dict.skus,base)?dict.skus[base]:null;
+  if(reg)return {...out,item:{product:reg.product,size:reg.size||"",code:reg.code||"",extra:reg.extra||"",noColor:!!reg.noColor}};
+  const m=base.match(/^PT\s*-?\s*(\d+)\s*-\s*(\d+)$/);
+  if(m){const key=m[1]+"-"+m[2];return {...out,item:{product:"Porta PET",size:m[1],code:m[2],extKey:key,ext:extOf(key),extra:""}}}
+  return out;
+}
+function parseQty(v){const s=String(v??"").trim();return /^\d+([.,]0{1,2})?$/.test(s)?parseInt(s,10):null}
+function analyze(rows,m){
+  const ok=new Map(),bad=new Map(),pieces=new Map(),doubts=new Set();let total=0;
+  const piece=(name,color,n)=>{const g=pieces.get(name)||{};g[color]=(g[color]||0)+n;pieces.set(name,g)};
+  for(const r of rows){
+    const at=k=>m[k]>=0?String(r.c[m[k]]??"").trim():"";
+    if(!r.c.some(x=>String(x).trim()))continue;
+    const sku=at("sku"),colorText=at("color"),qty=m.qty===-2?1:parseQty(at("qty"));
+    if(qty)total+=qty;
+    const p=parseSku(sku);let why="",unknown=false,color="",extKey="";
+    if(!sku)why="Linha sem SKU";
+    else if(qty===null||qty===0)why=`Quantidade inválida: "${at("qty")||"vazia"}"`;
+    else if(/CANCEL|DEVOLV|REEMBOLS/.test(norm(at("status"))))why="Situação do pedido: "+at("status");
+    else if(!p.item){why="SKU não cadastrado";unknown=true}
+    else if(p.item.extKey&&!p.item.ext){why="Medida fora da tabela de extensores";extKey=p.item.extKey}
+    else{
+      const set=new Set(p.colors);let shade=p.shade;
+      if(colorText){const c=takeColors(colorText);c.found.forEach(x=>set.add(x));shade=shade||c.shade;
+        if(!c.found.size&&!p.item.noColor)why=`Cor não cadastrada: "${colorText}"`}
+      else if(!set.size&&!p.item.noColor){const c=takeColors(at("desc"));c.found.forEach(x=>set.add(x));shade=c.shade}
+      if(p.item.noColor)color="Sem cor";
+      else if(!why){
+        if(shade)why="Tom de cor não cadastrado";
+        else if(!set.size)why="Cor não encontrada";
+        else if(set.size>1)why="Mais de uma cor: "+[...set].join(" e ");
+        else color=[...set][0];
+      }
+    }
+    if(why){
+      const key=JSON.stringify([norm(sku),norm(colorText),why]),g=bad.get(key)||{sku,color:colorText,qty:0,why,lines:[],base:unknown?p.base:"",extKey};
+      g.qty+=qty||0;g.lines.push(r.n);bad.set(key,g);
+    }else{
+      const i=p.item,key=JSON.stringify([i.product,i.size,i.code,color,i.extra]),g=ok.get(key)||{...i,color,qty:0,folds:{}};
+      g.qty+=qty;g.folds[p.fold]=(g.folds[p.fold]||0)+qty;ok.set(key,g);
+      if(i.extKey){piece("Portão "+i.size,color,qty);for(const s of SIZES)if(i.ext[s])piece("Extensor "+s,color,qty*i.ext[s]);if(doubtOf(i.extKey))doubts.add(i.extKey)}
+    }
+  }
+  const cmp=(a,b)=>String(a).localeCompare(String(b),"pt-BR",{numeric:true});
+  const names=[...pieces.keys()].sort((a,b)=>cmp(b.split(" ")[0],a.split(" ")[0])||cmp(a,b));
+  const colors=[...new Set(names.flatMap(n=>Object.keys(pieces.get(n))))].sort(cmp);
+  const sep=names.map(n=>({name:n,by:colors.map(c=>pieces.get(n)[c]||0)}));
+  return {total,colors,sep,doubts:[...doubts],ok:[...ok.values()].sort((a,b)=>cmp(a.product,b.product)||cmp(a.size,b.size)||cmp(a.code,b.code)||cmp(a.color,b.color)),bad:[...bad.values()].sort((a,b)=>cmp(a.sku,b.sku))};
+}
+const foldText=f=>[["1","simples"],["2","dobrada"],["","sem indicação"]].filter(([k])=>f[k]).map(([k,t])=>k===""&&!f[1]&&!f[2]?"":`${t}: ${f[k]}`).filter(Boolean).join(", ");
+const modelText=x=>x.extKey||[x.size,x.code].filter(Boolean).join(" / ");
+const sum=a=>a.reduce((x,y)=>x+y,0);
+const lineText=l=>l.length>6?l.slice(0,6).join(", ")+` e mais ${l.length-6}`:l.join(", ");
+
+/* ---------- tela ---------- */
+function say(t,warn){$("status").innerHTML=`<p class="msg ${warn?"warn":""}">${esc(t)}</p>`}
+function render(){
+  if(!book)return;
+  if(map.sku<0||map.qty===-1){$("result").hidden=true;current=null;say("Escolha abaixo a coluna do SKU e a da quantidade para montar a lista.",true);return}
+  current=analyze(book[sheet].rows.slice(head+1),map);const {ok,bad,total}=current;
+  const n=ok.reduce((a,x)=>a+x.qty,0),b=bad.reduce((a,x)=>a+x.qty,0);
+  say(`Relatório aberto: ${fileName}`);
+  $("summary").innerHTML=`<p class="msg ${bad.length?"warn":""}"><strong>${n}</strong> de ${total} unidades entraram na produção.${bad.length?` <strong>Faltam conferir ${bad.length} ${bad.length===1?"item":"itens"} (${b} un.).</strong>`:" Nada para conferir."}</p>`;
+  $("when").textContent="– "+new Date().toLocaleDateString("pt-BR");
+  $("okRows").innerHTML=ok.map((x,i)=>`<tr><td>${esc(x.product)}</td><td>${esc(modelText(x))}</td><td>${esc(x.color)}</td><td class="n">${x.qty}</td><td>${x.extKey?esc(extText(x.ext))+(doubtOf(x.extKey)?` <strong class="todo">(conferir)</strong>`:""):esc(x.extra)}</td><td>${esc(foldText(x.folds))}</td></tr>`).join("")||`<tr><td colspan="6">Nenhum item reconhecido ainda.</td></tr>`;
+  $("sepBox").hidden=!current.sep.length;
+  $("sep").innerHTML=`<thead><tr><th>Peça</th>${current.colors.map(c=>`<th class="n">${esc(c)}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>${current.sep.map(p=>`<tr><td>${esc(p.name)}</td>${p.by.map(q=>`<td class="n" style="font-weight:400">${q||"–"}</td>`).join("")}<td class="n">${sum(p.by)}</td></tr>`).join("")}</tbody>`;
+  $("doubt").innerHTML=current.doubts.map(k=>`<p class="msg warn"><strong>Confira a medida ${k}:</strong> ${DOUBT[k]}. O total acima usa o que está no papel. <button class="small noprint" data-ext="${k}">Confirmar ou corrigir</button></p>`).join("");
+  $("bad").hidden=!bad.length;
+  $("badRows").innerHTML=bad.map(x=>`<tr><td>${esc(x.sku||"(vazio)")}</td><td>${esc(x.color)}</td><td class="n">${x.qty}</td><td>${esc(x.why)}</td><td>${lineText(x.lines)}</td><td>${x.base?`<button class="small" data-sku="${esc(x.base)}">Cadastrar</button>`:x.extKey?`<button class="small" data-ext="${esc(x.extKey)}">Informar extensores</button>`:/^(Cor não cad|Tom)/.test(x.why)?`<button class="small" data-colors>Ver cores</button>`:""}</td></tr>`).join("");
+  $("result").hidden=false;
+}
+function drawDict(){
+  $("colors").value=dict.colors.map(c=>c[0]+(c.length>1?" = "+c.slice(1).join(", "):"")).join("\n");
+  const list=(o,attr,f)=>Object.keys(o).length?`<div class="scroll"><table>${Object.entries(o).sort().map(([k,v])=>`<tr><td><strong>${esc(k)}</strong></td><td>${esc(f(v))}</td><td><button class="small" ${attr}="${esc(k)}">Editar</button></td></tr>`).join("")}</table></div>`:`<p class="soft">Nada cadastrado ainda. Use os botões que aparecem na lista.</p>`;
+  const keys=[...new Set([...Object.keys(TABLE),...Object.keys(dict.ext)])].filter(extOf).sort((a,b)=>a.localeCompare(b,"pt-BR",{numeric:true}));
+  $("extList").innerHTML=`<div class="scroll"><table><thead><tr><th>Medida do portão</th><th>Extensores em cada um</th><th></th></tr></thead><tbody>${keys.map(k=>`<tr><td><strong>${esc(k)}</strong></td><td>${esc(extText(extOf(k)))}${doubtOf(k)?` <strong class="todo">(conferir)</strong>`:""}</td><td><button class="small" data-ext="${esc(k)}">Editar</button></td></tr>`).join("")}</tbody></table></div>`;
+  $("skuList").innerHTML=list(dict.skus,"data-sku",v=>[v.product,v.size&&"tamanho "+v.size,v.code&&"código "+v.code,v.extra,v.noColor&&"sem cor"].filter(Boolean).join(" · "));
+}
+function refresh(){persist();drawDict();render()}
+function ask(title,fields,exists,onSave,onDelete,delText="Apagar"){
+  $("form").innerHTML=`<h2>${esc(title)}</h2>${fields.map(([k,l,v,req])=>typeof v==="boolean"?`<label><input type="checkbox" name="${k}" ${v?"checked":""}> ${l}</label>`:typeof v==="number"?`<label>${l}<input type="number" min="0" max="99" step="1" name="${k}" value="${v}" required></label>`:`<label>${l}<input name="${k}" ${k==="measure"?'pattern="[0-9]+-[0-9]+" placeholder="68-82"':""} value="${esc(v)}" ${req?"required":""} autocomplete="off"></label>`).join("")}<div class="row"><button class="main" value="save">Salvar</button><button value="cancel" formnovalidate>Cancelar</button>${exists?`<button value="del" formnovalidate>${delText}</button>`:""}</div>`;
+  const d=$("dlg");d.returnValue="";
+  d.onclose=()=>{
+    if(d.returnValue==="save"){const o={};fields.forEach(([k,,v])=>{const e=$("form").elements[k];o[k]=typeof v==="boolean"?e.checked:e.value.trim()});onSave(o);refresh()}
+    else if(d.returnValue==="del"){onDelete();refresh()}
+  };
+  d.showModal();
+}
+function askExt(k){
+  const cur=k&&extOf(k)||{},f=SIZES.map(s=>["e"+s,"Quantos extensores de "+s+"?",cur[s]||0]);
+  if(!k)f.unshift(["measure","Medida do portão","",true]);
+  ask(k?"Porta PET "+k+": extensores em cada portão":"Nova medida",f,!!k&&!!ownExt(k),
+    o=>{dict.ext[k||o.measure]=readExt(Object.fromEntries(SIZES.map(s=>[s,o["e"+s]])))},()=>delete dict.ext[k],Object.hasOwn(TABLE,k||"")?"Voltar à tabela original":"Apagar");
+}
+$("newExt").onclick=()=>askExt("");
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.ext!==undefined){const k=b.dataset.ext;
+    askExt(k)}
+  if(b.dataset.sku!==undefined){const k=b.dataset.sku,v=dict.skus[k]||{};
+    ask("SKU "+k,[["product","Produto",v.product||"",true],["size","Tamanho ou modelo",v.size||""],["code","Código interno (se tiver)",v.code||""],["extra","Extensores ou acessórios (se tiver)",v.extra||""],["noColor","Este produto não tem cor",!!v.noColor]],k in dict.skus,o=>{if(o.product)dict.skus[k]=o},()=>delete dict.skus[k])}
+  if(b.dataset.colors!==undefined){$("dict").open=true;$("colors").focus()}
+});
+$("maps").onchange=e=>{
+  const k=e.target.dataset.k;
+  if(k==="sheet"){sheet=+e.target.value;detect();drawColumns()}
+  else{map[k]=+e.target.value;dict.maps[signature()]={...map};persist()}
+  render();
+};
+async function open(buf,name){
+  try{
+    const b=new Uint8Array(buf);
+    if(b[0]===0xD0&&b[1]===0xCF)throw Error("Este é o formato antigo do Excel (.xls) ou tem senha. Abra no Excel e salve como .xlsx.");
+    const loaded=b[0]===0x50&&b[1]===0x4B?await readXlsx(buf):readCsv(buf);
+    if(!loaded.some(s=>s.rows.length))throw Error("O relatório está vazio.");
+    book=loaded;fileName=name;sheet=0;let best=-1,pick=0;
+    book.forEach((s,i)=>{sheet=i;detect();const sc=(map.sku>=0?1e7:0)+s.rows.length;if(sc>best){best=sc;pick=i}});
+    sheet=pick;detect();drawColumns();render();
+  }catch(err){book=null;current=null;$("cols").hidden=$("result").hidden=true;say(err.message||"Não consegui ler o arquivo.",true)}
+}
+$("pick").onclick=()=>$("file").click();
+$("file").onchange=async e=>{const f=e.target.files[0];if(f)await open(await f.arrayBuffer(),f.name);e.target.value=""};
+addEventListener("dragover",e=>{e.preventDefault();$("drop").classList.add("over")});
+addEventListener("dragleave",()=>$("drop").classList.remove("over"));
+addEventListener("drop",async e=>{e.preventDefault();$("drop").classList.remove("over");const f=e.dataTransfer.files[0];if(f)await open(await f.arrayBuffer(),f.name)});
+$("demo").onclick=()=>open(new TextEncoder().encode("SKU;Descrição;Cor;Quantidade\nPT 68-82 (1);Porta PET;Preto;4\nPT 68-82 (2);Porta PET;Preto;2\nPT 68-82 (1);Porta PET;Branco;4\nPT 78-98 (1);Porta PET;Branco;3\nEXEMPLO-01;Produto ainda não cadastrado;Preto;3\n").buffer,"exemplo inventado");
+$("print").onclick=()=>{const n=current.bad.length;if(!n||confirm(`Ainda há ${n} item(ns) para conferir que não estão nesta lista. Imprimir mesmo assim?`))print()};
+$("saveColors").onclick=()=>{
+  const c=$("colors").value.split("\n").map(l=>{const [a,...r]=l.split("=");return [a.trim(),...r.join("=").split(",").map(x=>x.trim()).filter(Boolean)]}).filter(x=>x[0]);
+  const seen={};for(const x of c)for(const a of x){const k=norm(a);if(seen[k]&&seen[k]!==x[0]){alert(`"${a}" está em duas cores: ${seen[k]} e ${x[0]}. Deixe em uma só.`);return}seen[k]=x[0]}
+  dict.colors=c;refresh();
+};
+function download(data,name,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+$("backup").onclick=()=>download(JSON.stringify(dict,null,2),"cadastro-producao.json","application/json");
+$("restore").onclick=()=>$("restoreFile").click();
+$("restoreFile").onchange=async e=>{
+  const f=e.target.files[0];e.target.value="";if(!f)return;
+  try{const d=JSON.parse(await f.text());if(!validDict(d))throw 0;if(confirm("Trocar o cadastro atual pelo da cópia?")){dict={...DEFAULTS,...d};refresh()}}
+  catch{alert("Este arquivo não é uma cópia do cadastro.")}
+};
+
+/* ---------- gravação do Excel ---------- */
+const CRC=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n>>>0});
+const colName=c=>(c>25?String.fromCharCode(64+Math.floor(c/26)):"")+String.fromCharCode(65+c%26);
+const crc=b=>{let c=~0;for(const x of b)c=CRC[(c^x)&255]^(c>>>8);return ~c>>>0};
+function zip(files){
+  const parts=[],cen=[];let off=0,clen=0;const te=new TextEncoder();
+  for(const [name,text] of files){
+    const n=te.encode(name),d=te.encode(text),c=crc(d);
+    const common=v=>{v.u16(20);v.u16(0x800);v.u16(0);v.u16(0);v.u16(33);v.u32(c);v.u32(d.length);v.u32(d.length);v.u16(n.length);v.u16(0)};
+    const w=len=>{const dv=new DataView(new ArrayBuffer(len));let p=0;return {dv,u16(x){dv.setUint16(p,x,true);p+=2},u32(x){dv.setUint32(p,x,true);p+=4}}};
+    const l=w(30);l.u32(0x04034b50);common(l);parts.push(l.dv,n,d);
+    const h=w(46);h.u32(0x02014b50);h.u16(20);common(h);h.u16(0);h.u16(0);h.u16(0);h.u32(0);h.u32(off);cen.push(h.dv,n);
+    off+=30+n.length+d.length;clen+=46+n.length;
+  }
+  const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,clen,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cen,e]);
+}
+function buildXlsx(sheets){
+  const H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',M="http://schemas.openxmlformats.org/spreadsheetml/2006/main",R="http://schemas.openxmlformats.org/officeDocument/2006/relationships",P="http://schemas.openxmlformats.org/package/2006/";
+  const clean=s=>esc(String(s??"").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,""));
+  const cell=(v,r,c)=>{const a=colName(c)+(r+1),s=r?"":' s="1"';return typeof v==="number"?`<c r="${a}"${s}><v>${v}</v></c>`:`<c r="${a}"${s} t="inlineStr"><is><t xml:space="preserve">${clean(v)}</t></is></c>`};
+  return zip([
+    ["[Content_Types].xml",`${H}<Types xmlns="${P}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],
+    ["_rels/.rels",`${H}<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml",`${H}<workbook xmlns="${M}" xmlns:r="${R}"><sheets>${sheets.map((s,i)=>`<sheet name="${s.name}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels",`${H}<Relationships xmlns="${P}relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="${R}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="rId99" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml",`${H}<styleSheet xmlns="${M}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDE5E9"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf xfId="0"/><xf xfId="0" fontId="1" fillId="2" applyFont="1" applyFill="1"/></cellXfs></styleSheet>`],
+    ...sheets.map((s,i)=>[`xl/worksheets/sheet${i+1}.xml`,`${H}<worksheet xmlns="${M}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${s.w.map((w,c)=>`<col min="${c+1}" max="${c+1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${s.rows.map((r,y)=>`<row r="${y+1}">${r.map((v,c)=>cell(v,y,c)).join("")}</row>`).join("")}</sheetData><autoFilter ref="A1:${colName(s.w.length-1)}${s.rows.length}"/></worksheet>`])
+  ]);
+}
+function exportBlob(){
+  return buildXlsx([
+    {name:"Produção",w:[24,18,16,12,34,28],rows:[["Produto","Medida / modelo","Cor","Quantidade","Extensores em cada um","Etiqueta"],...current.ok.map(x=>[x.product,modelText(x),x.color,x.qty,x.extKey?extText(x.ext)+(doubtOf(x.extKey)?" (conferir)":""):x.extra,foldText(x.folds)])]},
+    {name:"Separar peças",w:[40,...current.colors.map(()=>12),12],rows:[["Peça",...current.colors,"Total"],...current.sep.map(p=>[p.name,...p.by,sum(p.by)]),...current.doubts.map(k=>["Conferir a medida "+k+": "+DOUBT[k],...current.colors.map(()=>""),""])]},
+    {name:"Conferir",w:[28,24,12,40,30],rows:[["SKU","Cor / variação","Quantidade","Motivo","Linhas do relatório"],...current.bad.map(x=>[x.sku,x.color,x.qty,x.why,x.lines.join(", ")])]}
+  ]);
+}
+$("save").onclick=()=>{const d=new Date(),p=n=>String(n).padStart(2,"0");download(exportBlob(),`producao-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}.xlsx`,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")};
+drawDict();
+</script>
+</body>
+</html>
